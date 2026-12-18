@@ -284,6 +284,16 @@ void Scene::update(vkwave::RenderGraph& graph)
   data.camera.set_aspect_ratio(
     static_cast<float>(graph.offscreen_group(0).extent().width) /
     static_cast<float>(graph.offscreen_group(0).extent().height));
+  // Near/far follow the camera: they are distance -/+ bounding radius, so a
+  // range computed when the model was framed clips it once the camera has
+  // been dollied (pinch, right-drag) or panned.
+  if (data.gltf_scene.bounds.valid())
+  {
+    float bounds[6];
+    data.gltf_scene.bounds.to_bounds(bounds);
+    data.camera.reset_clipping_range(bounds);
+  }
+
   pbr_ctx.view_projection = data.camera.view_projection_matrix();
   pbr_ctx.cam_position = data.camera.position();
   pbr_ctx.time = graph.elapsed_time();
