@@ -5,7 +5,9 @@
 // Dynamic dispatch loader storage (must be in exactly one cpp file)
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
+#ifndef __ANDROID__
 #include <GLFW/glfw3.h>
+#endif
 #include <spdlog/spdlog.h>
 #include <vkwave/core/exception.h>
 #include <vkwave/core/instance.h>
@@ -142,6 +144,11 @@ void Instance::init()
 #endif
   };
 
+#ifdef __ANDROID__
+  // No GLFW on Android: the surface comes from the activity's ANativeWindow.
+  instance_extension_wishlist.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+  instance_extension_wishlist.push_back(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
+#else
   std::uint32_t glfw_extension_count = 0;
 
   // Because this requires some dynamic libraries to be loaded, this may take even up to some
@@ -162,6 +169,8 @@ void Instance::init()
     spdlog::trace("   - {}", glfw_extensions[i]);              // NOLINT
     instance_extension_wishlist.push_back(glfw_extensions[i]); // NOLINT
   }
+
+#endif
 
   // We have to check which instance extensions of our wishlist are available on the current system!
   // Add requested instance extensions to wishlist.

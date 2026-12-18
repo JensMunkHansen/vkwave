@@ -1,12 +1,12 @@
 #pragma once
 
+#include <vkwave/core/window.h>
+
 #include <vulkan/vulkan.hpp>
 
 #include <cstdint>
 #include <string>
 #include <vector>
-
-struct GLFWwindow;
 
 namespace vkwave
 {
@@ -37,7 +37,7 @@ class ImGuiOverlay
 public:
   ImGuiOverlay(vk::Instance instance,
                const Device& device,
-               GLFWwindow* window,
+               const Window& window,
                vk::Format swapchain_format,
                uint32_t image_count,
                bool debug);
@@ -49,6 +49,11 @@ public:
   /// Create/recreate per-slot framebuffers (call on build and resize).
   void create_frame_resources(const Swapchain& swapchain, uint32_t count);
   void destroy_frame_resources();
+
+  /// Rebind the platform backend to the window's current native handle.
+  /// Android hands out a new ANativeWindow each time the app returns to the
+  /// foreground; a no-op on the desktop, where the handle never changes.
+  void set_window(const Window& window);
 
   /// Call once per frame before building ImGui UI.
   void new_frame();

@@ -21,6 +21,10 @@ COMPILER="gcc"
 BUILD_TYPE=""
 VERBOSE=""
 FORCE=""
+ANDROID=""
+ANDROID_NDK="${ANDROID_NDK:-$HOME/Android/ndk/android-ndk-r30}"
+ANDROID_ABI="${ANDROID_ABI:-arm64-v8a}"
+ANDROID_PLATFORM="${ANDROID_PLATFORM:-android-33}"
 VKWAVEPKG_ROOT="${VKWAVEPKG_ROOT:-$HOME/vkwavepkg}"
 
 # Functions for colored output
@@ -47,6 +51,10 @@ parse_arguments() {
             --type)
                 BUILD_TYPE="$2"
                 shift 2
+                ;;
+            --android)
+                ANDROID="1"
+                shift
                 ;;
             --verbose)
                 VERBOSE="--verbose"
@@ -78,18 +86,23 @@ show_help() {
     echo -e "${WHITE}Options:${NC}"
     echo -e "  ${CYAN}--compiler COMPILER${NC}    Compiler to use (clang|gcc) [default: gcc]"
     echo -e "  ${CYAN}--type BUILD_TYPE${NC}      Build type (Debug|Release) [default: both]"
+    echo -e "  ${CYAN}--android${NC}              Cross-build for Android with the NDK (static, Release unless --type)"
     echo -e "  ${CYAN}--verbose${NC}              Enable verbose output"
     echo -e "  ${CYAN}--force${NC}                Force rebuild of dependencies"
     echo -e "  ${CYAN}--help${NC}                 Show this help message"
     echo ""
     echo -e "${WHITE}Environment Variables:${NC}"
     echo -e "  ${CYAN}VKWAVEPKG_ROOT${NC}        Root directory for dependencies [default: \$HOME/vkwavepkg]"
+    echo -e "  ${CYAN}ANDROID_NDK${NC}           NDK root for --android [default: \$HOME/Android/ndk/android-ndk-r30]"
+    echo -e "  ${CYAN}ANDROID_ABI${NC}           ABI for --android [default: arm64-v8a]"
+    echo -e "  ${CYAN}ANDROID_PLATFORM${NC}      API level for --android [default: android-33]"
     echo ""
     echo -e "${WHITE}Examples:${NC}"
     echo -e "  $0                                    # Use defaults (gcc, Debug+Release)"
     echo -e "  $0 --compiler clang                   # Build with clang"
     echo -e "  $0 --type Release                     # Build Release only"
     echo -e "  $0 --force --verbose                  # Force rebuild with verbose output"
+    echo -e "  $0 --android                          # Cross-build for Android (arm64-v8a)"
 }
 
 # Validate inputs
@@ -103,6 +116,11 @@ validate_inputs() {
 
     if [[ -n "$BUILD_TYPE" && "$BUILD_TYPE" != "Debug" && "$BUILD_TYPE" != "Release" ]]; then
         print_error "Invalid build type: $BUILD_TYPE. Must be 'Debug' or 'Release'"
+        exit 1
+    fi
+
+    if [[ -n "$ANDROID" && ! -f "$ANDROID_NDK/build/cmake/android.toolchain.cmake" ]]; then
+        print_error "Android NDK not found at $ANDROID_NDK (set ANDROID_NDK)"
         exit 1
     fi
 
@@ -123,8 +141,13 @@ validate_inputs() {
 setup_directories() {
     print_step "Setting up directories..."
 
-    INSTALL_DIR="$VKWAVEPKG_ROOT/linux/$COMPILER/install"
-    BUILD_DIR="$VKWAVEPKG_ROOT/linux/$COMPILER/build"
+    if [[ -n "$ANDROID" ]]; then
+        INSTALL_DIR="$VKWAVEPKG_ROOT/android/$ANDROID_ABI/install"
+        BUILD_DIR="$VKWAVEPKG_ROOT/android/$ANDROID_ABI/build"
+    else
+        INSTALL_DIR="$VKWAVEPKG_ROOT/linux/$COMPILER/install"
+        BUILD_DIR="$VKWAVEPKG_ROOT/linux/$COMPILER/build"
+    fi
 
     print_info "Install directory: $INSTALL_DIR"
     print_info "Build directory: $BUILD_DIR"
@@ -135,6 +158,26 @@ setup_directories() {
     print_success "Directories created"
 }
 
+# Dependencies as name:file-that-proves-it-is-installed.
+# Android has no GLFW (NativeActivity), no tests (Catch2) and no system glm.
+dependency_list() {
+    if [[ -n "$ANDROID" ]]; then
+        echo "glm:include/glm/glm.hpp"
+        echo "Vulkan-Headers:include/vulkan/vulkan.hpp"
+        echo "SPIRV-Tools:lib/cmake/SPIRV-Tools-opt/SPIRV-Tools-optConfig.cmake"
+        echo "glslang:lib/cmake/glslang/glslang-config.cmake"
+    else
+        echo "Catch2:lib/cmake/Catch2/Catch2Config.cmake"
+        echo "GLFW:lib/cmake/glfw3/glfw3Config.cmake"
+    fi
+    echo "spdlog:lib/cmake/spdlog/spdlogConfig.cmake"
+    echo "imgui:lib/cmake/imgui/imguiConfig.cmake"
+    echo "cgltf:include/cgltf.h"
+    echo "stb:include/stb/stb_image.h"
+    echo "toml11:lib/cmake/toml11/toml11Config.cmake"
+    echo "SPIRV-Reflect:lib/cmake/spirv-reflect-static/spirv-reflect-staticConfig.cmake"
+}
+
 # Check if dependencies already exist
 check_existing_dependencies() {
     if [[ -z "$FORCE" ]]; then
@@ -142,15 +185,7 @@ check_existing_dependencies() {
 
         local all_found=true
 
-        for dep_name in \
-            "Catch2:lib/cmake/Catch2/Catch2Config.cmake" \
-            "spdlog:lib/cmake/spdlog/spdlogConfig.cmake" \
-            "GLFW:lib/cmake/glfw3/glfw3Config.cmake" \
-            "imgui:lib/cmake/imgui/imguiConfig.cmake" \
-            "cgltf:include/cgltf.h" \
-            "stb:include/stb/stb_image.h" \
-            "toml11:lib/cmake/toml11/toml11Config.cmake" \
-            "SPIRV-Reflect:lib/cmake/spirv-reflect-static/spirv-reflect-staticConfig.cmake"; do
+        for dep_name in $(dependency_list); do
 
             local name="${dep_name%%:*}"
             local path="${dep_name##*:}"
@@ -192,7 +227,23 @@ build_for_type() {
         "-DBUILD_SPIRV_REFLECT=ON"
     )
 
-    if [[ "$COMPILER" == "gcc" ]]; then
+    if [[ -n "$ANDROID" ]]; then
+        # NDK clang, static libraries (one .so in the APK), desktop-only deps off
+        cmake_args+=(
+            "-GNinja"
+            "-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake"
+            "-DANDROID_ABI=$ANDROID_ABI"
+            "-DANDROID_PLATFORM=$ANDROID_PLATFORM"
+            "-DANDROID_STL=c++_shared"
+            "-DBUILD_SHARED_LIBS=OFF"
+            "-DBUILD_CATCH2=OFF"
+            "-DBUILD_GLFW=OFF"
+            "-DBUILD_ARGS=OFF"
+            "-DBUILD_GLM=ON"
+            "-DBUILD_VULKAN_HEADERS=ON"
+            "-DBUILD_GLSLANG=ON"
+        )
+    elif [[ "$COMPILER" == "gcc" ]]; then
         cmake_args+=("-DCMAKE_CXX_COMPILER=g++" "-DCMAKE_C_COMPILER=gcc")
     else
         cmake_args+=("-DCMAKE_CXX_COMPILER=clang++" "-DCMAKE_C_COMPILER=clang")
@@ -221,6 +272,8 @@ build_for_type() {
 build_dependencies() {
     if [[ -n "$BUILD_TYPE" ]]; then
         build_for_type "$BUILD_TYPE"
+    elif [[ -n "$ANDROID" ]]; then
+        build_for_type Release
     else
         build_for_type Release
         build_for_type Debug
@@ -233,15 +286,7 @@ verify_installation() {
 
     local all_good=true
 
-    for dep_name in \
-        "Catch2:lib/cmake/Catch2/Catch2Config.cmake" \
-        "spdlog:lib/cmake/spdlog/spdlogConfig.cmake" \
-        "GLFW:lib/cmake/glfw3/glfw3Config.cmake" \
-        "imgui:lib/cmake/imgui/imguiConfig.cmake" \
-        "cgltf:include/cgltf.h" \
-        "stb:include/stb/stb_image.h" \
-        "toml11:lib/cmake/toml11/toml11Config.cmake" \
-        "SPIRV-Reflect:lib/cmake/spirv-reflect-static/spirv-reflect-staticConfig.cmake"; do
+    for dep_name in $(dependency_list); do
 
         local name="${dep_name%%:*}"
         local path="${dep_name##*:}"
@@ -275,7 +320,11 @@ clean_build_directory() {
 show_summary() {
     print_header "Build Summary"
     echo -e "${WHITE}Configuration:${NC}"
-    echo -e "  Compiler: ${CYAN}$COMPILER${NC}"
+    if [[ -n "$ANDROID" ]]; then
+        echo -e "  Target: ${CYAN}Android $ANDROID_ABI ($ANDROID_PLATFORM), NDK $ANDROID_NDK${NC}"
+    else
+        echo -e "  Compiler: ${CYAN}$COMPILER${NC}"
+    fi
     if [[ -n "$BUILD_TYPE" ]]; then
         echo -e "  Build Type: ${CYAN}$BUILD_TYPE${NC}"
     else
@@ -284,7 +333,7 @@ show_summary() {
     echo -e "  Install Directory: ${CYAN}$INSTALL_DIR${NC}"
     echo ""
     echo -e "${WHITE}Installed Dependencies:${NC}"
-    echo -e "  Catch2, spdlog, GLFW, Dear ImGui, cgltf, stb, toml11, SPIRV-Reflect"
+    for dep_name in $(dependency_list); do echo -e "  ${dep_name%%:*}"; done
     echo ""
     echo -e "${WHITE}Files installed in:${NC}"
     echo -e "  ${CYAN}$INSTALL_DIR/lib${NC}       - Libraries"

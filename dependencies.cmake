@@ -22,8 +22,8 @@ if(VKWAVE_USE_SYSTEM_SPDLOG)
   endif()
 endif()
 
-# --- GLFW ---
-if(VKWAVE_USE_SYSTEM_GLFW)
+# --- GLFW --- (desktop only: Android uses the NativeActivity's window)
+if(VKWAVE_USE_SYSTEM_GLFW AND NOT ANDROID)
   find_package(glfw3 QUIET)
   if(glfw3_FOUND)
     message(STATUS "glfw: found system package")
@@ -72,8 +72,22 @@ else()
   message(FATAL_ERROR "SPIRV-Reflect not found. Run ./build_dependencies.sh first.")
 endif()
 
-# --- args (CLI parser) ---
-include(spsArgs)
+# --- args (CLI parser) --- (desktop only: an Android app has no command line)
+if(NOT ANDROID)
+  include(spsArgs)
+endif()
+
+# --- glm (header-only) ---
+# A system package on the desktop, found on the default include path. Android
+# has none: build_dependencies.sh --android deploys it.
+if(ANDROID)
+  find_path(GLM_INCLUDE_DIR glm/glm.hpp)
+  if(GLM_INCLUDE_DIR)
+    message(STATUS "glm: found at ${GLM_INCLUDE_DIR}")
+  else()
+    message(FATAL_ERROR "glm not found. Run ./build_dependencies.sh --android first.")
+  endif()
+endif()
 
 # --- stb (header-only) ---
 if(VKWAVE_USE_SYSTEM_STB)

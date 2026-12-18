@@ -1,5 +1,7 @@
 #include "app_config.h"
+#ifndef __ANDROID__
 #include "cli.h"
+#endif
 
 #include <toml.hpp>
 
@@ -89,6 +91,7 @@ AppConfig load_config(const std::string& path)
   return cfg;
 }
 
+#ifndef __ANDROID__
 /// Resolve config path: if not found at the given path, try next to the executable.
 static std::string resolve_config_path(const std::string& path, const char* argv0)
 {
@@ -129,6 +132,7 @@ std::optional<AppConfig> load_config_with_cli(int argc, char** argv)
 
   return config;
 }
+#endif // !__ANDROID__
 
 vkwave::Window::Mode parse_window_mode(const std::string& mode)
 {

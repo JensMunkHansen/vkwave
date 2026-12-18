@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "input.h"
+#include "run.h"
 #include "scene.h"
 #include "screenshot.h"
 
@@ -17,6 +18,16 @@
 #include <csignal>
 #include <cstdlib>
 
+static constexpr bool kDebug =
+#ifdef VKWAVE_DEBUG
+  true;
+#else
+  false;
+#endif
+
+#ifdef __ANDROID__
+#include "android_platform.h"
+#else
 // ---------------------------------------------------------------------------
 // GLFW callback context — shared user pointer for all callbacks
 // ---------------------------------------------------------------------------
@@ -40,31 +51,34 @@ static void signal_handler(int /*sig*/)
 }
 
 // ---------------------------------------------------------------------------
-// Main
+// Main (desktop). On Android the entry point is android_main(), in
+// android_main.cpp; both end up in vkwave_run().
 // ---------------------------------------------------------------------------
 
 int main(int argc, char** argv)
 {
-  static constexpr bool kDebug =
-#ifdef VKWAVE_DEBUG
-    true;
-#else
-    false;
-#endif
-
   spdlog::set_level(kDebug ? spdlog::level::debug : spdlog::level::info);
   spdlog::info("vkwave -- async GPU rendering engine");
 
+  auto maybe_config = load_config_with_cli(argc, argv);
+  if (!maybe_config)
+    return EXIT_SUCCESS;
+
+  return vkwave_run(std::move(*maybe_config));
+}
+#endif // !__ANDROID__
+
+// ---------------------------------------------------------------------------
+// The application: everything from a loaded configuration to the last frame
+// ---------------------------------------------------------------------------
+
+int vkwave_run(AppConfig config)
+{
   // Resolve the RenderDoc API if launched under RenderDoc. Always safe to
   // call; becomes a no-op when the capture library isn't attached.
   vkwave::RenderDoc::initialize();
 
   try {
-
-  auto maybe_config = load_config_with_cli(argc, argv);
-  if (!maybe_config)
-    return EXIT_SUCCESS;
-  auto config = std::move(*maybe_config);
 
   // Override log level from config if specified
   if (!config.log_level.empty())
@@ -73,6 +87,7 @@ int main(int argc, char** argv)
     spdlog::set_level(lvl);
   }
 
+#ifndef __ANDROID__
 #ifndef _WIN32
   if (config.use_x11)
     setenv("VKWAVE_USE_X11", "1", 1);
@@ -80,6 +95,7 @@ int main(int argc, char** argv)
 
   std::signal(SIGINT, signal_handler);
   std::signal(SIGTERM, signal_handler);
+#endif
 
   // Create and configure shader compiler before anything builds pipelines
   auto compiler = vkwave::ShaderCompiler::create();
@@ -92,6 +108,14 @@ int main(int argc, char** argv)
   vkwave::RenderDoc::set_vulkan_instance(app.instance.instance());
   Input input;
 
+#ifdef __ANDROID__
+  // Touch events reach ImGui and the camera through the activity's input queue.
+  android_bind_input(&input);
+  struct InputBinding
+  {
+    ~InputBinding() { android_bind_input(nullptr); }
+  } input_binding;
+#else
   g_window = app.window.get();
 
   // Register GLFW callbacks BEFORE Scene construction so ImGui
@@ -116,6 +140,7 @@ int main(int argc, char** argv)
     auto* c = static_cast<Callbacks*>(glfwGetWindowUserPointer(w));
     c->input->on_scroll(w, yoffset);
   });
+#endif
 
   Scene scene(app);
 
@@ -211,6 +236,14 @@ int main(int argc, char** argv)
   while (!app.should_close() && !app.frame_limit_reached())
   {
     app.poll();
+
+    // Nothing to render to (Android: app in the background) — sleep until an
+    // event arrives. Never taken on the desktop.
+    if (!app.window.renderable())
+    {
+      vkwave::Window::wait_events();
+      continue;
+    }
 
     if (app.handle_resize())
     {

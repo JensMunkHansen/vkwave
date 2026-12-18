@@ -34,6 +34,18 @@ Engine::Engine(const AppConfig& cfg)
   // the main lever on GPU memory at high MSAA/resolution. 0 = use swapchain count.
   if (cfg.frames_in_flight > 0)
     graph->set_offscreen_depth(cfg.frames_in_flight);
+
+#ifdef __ANDROID__
+  // Android takes the window away whenever the app leaves the foreground: the
+  // surface and its swapchain go with it, and handle_resize() makes new ones
+  // from the next window. Device, graph and scene stay.
+  window.set_surface_lost_callback([this]() {
+    graph->drain();
+    swapchain.reset();
+    surface.reset();
+    spdlog::info("Window lost: surface and swapchain destroyed");
+  });
+#endif
 }
 
 Engine::~Engine()
@@ -80,7 +92,17 @@ bool Engine::handle_resize()
   }
 
   graph->drain();
-  swapchain->recreate(w, h);
+  if (swapchain)
+  {
+    swapchain->recreate(w, h);
+  }
+  else
+  {
+    // The surface was lost with its window (Android): start over from the new one.
+    surface.emplace(instance.instance(), window.get());
+    swapchain.emplace(*device, surface->get(), w, h, false,
+      parse_present_mode(config.present_mode), config.swapchain_images);
+  }
   graph->resize(*swapchain);
 
   spdlog::info("Resized to {}x{}", w, h);

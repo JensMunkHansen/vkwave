@@ -10,13 +10,21 @@ elseif(TARGET spdlog)
 endif()
 message(STATUS "spdlog: using ${SPDLOG_TARGET}")
 
-# glfw
-if(TARGET glfw)
-  set(GLFW_TARGET glfw)
-elseif(TARGET glfw3::glfw3)
-  set(GLFW_TARGET glfw3::glfw3)
+# Platform window: GLFW on the desktop, the NativeActivity's ANativeWindow
+# (android_native_app_glue) on Android.
+if(ANDROID)
+  set(GLFW_TARGET "")
+  set(VKWAVE_WINDOW_SOURCE core/window_android.cpp)
+  set(VKWAVE_NATIVE_APP_GLUE_DIR "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")
+else()
+  if(TARGET glfw)
+    set(GLFW_TARGET glfw)
+  elseif(TARGET glfw3::glfw3)
+    set(GLFW_TARGET glfw3::glfw3)
+  endif()
+  message(STATUS "glfw: using ${GLFW_TARGET}")
+  set(VKWAVE_WINDOW_SOURCE core/window.cpp)
 endif()
-message(STATUS "glfw: using ${GLFW_TARGET}")
 
 # imgui (pre-built with GLFW/Vulkan backends)
 add_library(imgui_impl INTERFACE)
@@ -32,7 +40,7 @@ configure_file(
 # --- Library sources ---
 add_library(${TARGET_NAME}
   # core
-  core/window.cpp
+  ${VKWAVE_WINDOW_SOURCE}
   core/instance.cpp
   core/device.cpp
   core/fence.cpp
@@ -116,6 +124,16 @@ target_compile_definitions(${TARGET_NAME}
   # PUBLIC so app/test TUs (which also use #ifdef VKWAVE_DEBUG / kDebug) see it.
   PUBLIC $<$<CONFIG:Debug>:VKWAVE_DEBUG>
 )
+
+if(ANDROID)
+  target_include_directories(${TARGET_NAME} PUBLIC
+    "${VKWAVE_NATIVE_APP_GLUE_DIR}"
+    "${GLM_INCLUDE_DIR}")
+  target_link_libraries(${TARGET_NAME} PUBLIC android log)
+  # vkCreateAndroidSurfaceKHR and friends in vulkan.hpp
+  target_compile_definitions(${TARGET_NAME} PUBLIC VK_USE_PLATFORM_ANDROID_KHR)
+  set(VKWAVE_NATIVE_APP_GLUE_DIR "${VKWAVE_NATIVE_APP_GLUE_DIR}" PARENT_SCOPE)
+endif()
 
 # Optional RenderDoc programmatic capture API (header-only, runtime-loaded).
 if(VKWAVE_HAVE_RENDERDOC)

@@ -3,7 +3,16 @@ project(imgui VERSION 1.91.6 LANGUAGES CXX)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-find_package(glfw3 REQUIRED)
+# Platform backend: GLFW on the desktop, the NativeActivity backend on Android
+# (GLFW has no Android port).
+if(ANDROID)
+  set(_IMGUI_PLATFORM_BACKEND android)
+  set(_IMGUI_PLATFORM_LIBS android log)
+else()
+  find_package(glfw3 REQUIRED)
+  set(_IMGUI_PLATFORM_BACKEND glfw)
+  set(_IMGUI_PLATFORM_LIBS glfw)
+endif()
 find_package(Vulkan REQUIRED)
 
 add_library(imgui STATIC
@@ -12,7 +21,7 @@ add_library(imgui STATIC
   imgui_draw.cpp
   imgui_tables.cpp
   imgui_widgets.cpp
-  backends/imgui_impl_glfw.cpp
+  backends/imgui_impl_${_IMGUI_PLATFORM_BACKEND}.cpp
   backends/imgui_impl_vulkan.cpp
 )
 
@@ -25,7 +34,7 @@ target_include_directories(imgui
     $<INSTALL_INTERFACE:include>
 )
 
-target_link_libraries(imgui PUBLIC glfw Vulkan::Vulkan)
+target_link_libraries(imgui PUBLIC ${_IMGUI_PLATFORM_LIBS} Vulkan::Vulkan)
 
 # Install library
 include(GNUInstallDirs)
@@ -41,7 +50,7 @@ install(FILES
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 install(FILES
-  backends/imgui_impl_glfw.h
+  backends/imgui_impl_${_IMGUI_PLATFORM_BACKEND}.h
   backends/imgui_impl_vulkan.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
@@ -61,13 +70,16 @@ write_basic_package_version_file(
   COMPATIBILITY SameMajorVersion
 )
 
+if(ANDROID)
+  set(_IMGUI_FIND_PLATFORM "")
+else()
+  set(_IMGUI_FIND_PLATFORM "find_dependency(glfw3)\n")
+endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imguiConfig.cmake"
-[=[
-include(CMakeFindDependencyMacro)
-find_dependency(glfw3)
-find_dependency(Vulkan)
-include("${CMAKE_CURRENT_LIST_DIR}/imguiTargets.cmake")
-]=])
+"include(CMakeFindDependencyMacro)
+${_IMGUI_FIND_PLATFORM}find_dependency(Vulkan)
+include(\"\${CMAKE_CURRENT_LIST_DIR}/imguiTargets.cmake\")
+")
 
 install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/imguiConfig.cmake"

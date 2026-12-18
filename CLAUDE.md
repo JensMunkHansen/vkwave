@@ -272,6 +272,16 @@ cmake --preset linux-gcc
 cmake --build build/linux-gcc --config Debug
 ```
 
+Android (NativeActivity APK, arm64; details in `android/README.md`):
+
+```bash
+export ANDROID_NDK=$HOME/Android/ndk/android-ndk-r30
+./build_dependencies.sh --android
+cmake --preset android-arm64
+cmake --build build/android-arm64 --config Release
+android/build_apk.sh
+```
+
 ## Project Structure
 
 ```

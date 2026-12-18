@@ -20,6 +20,20 @@ else()
   set(EP_LOG_LEVEL ON)
 endif()
 
+# Cross-compilation (e.g. the Android NDK): forward the toolchain and its
+# settings to every dependency. Empty for native builds.
+set(EP_TOOLCHAIN_ARGS "")
+foreach(_var CMAKE_TOOLCHAIN_FILE ANDROID_ABI ANDROID_PLATFORM ANDROID_STL)
+  if(DEFINED ${_var} AND NOT "${${_var}}" STREQUAL "")
+    list(APPEND EP_TOOLCHAIN_ARGS "-D${_var}=${${_var}}")
+  endif()
+endforeach()
+if(CMAKE_CROSSCOMPILING)
+  # Let dependencies find each other in the install prefix (the toolchain
+  # restricts find_package/find_path to CMAKE_FIND_ROOT_PATH).
+  list(APPEND EP_TOOLCHAIN_ARGS "-DCMAKE_FIND_ROOT_PATH=${CMAKE_INSTALL_PREFIX}")
+endif()
+
 # --- Catch2 ---
 option(BUILD_CATCH2 "Build and deploy Catch2 test framework" ON)
 sps_get_version(CATCH2_VERSION "3.5.2")
@@ -31,6 +45,7 @@ if(BUILD_CATCH2)
     GIT_TAG        v${CATCH2_VERSION}
     GIT_SHALLOW    TRUE
     CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
       "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
       -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
@@ -53,6 +68,7 @@ if(BUILD_SPDLOG)
     GIT_TAG        v${SPDLOG_VERSION}
     GIT_SHALLOW    TRUE
     CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
       "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
       -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
@@ -76,6 +92,7 @@ if(BUILD_GLFW)
     GIT_TAG        ${GLFW_VERSION}
     GIT_SHALLOW    TRUE
     CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
       "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
       -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
@@ -97,7 +114,7 @@ if(BUILD_IMGUI)
 
   # imgui has no CMakeLists.txt — we patch one in from NativeDeps/patches/
   set(_IMGUI_DEPENDS "")
-  if(BUILD_GLFW)
+  if(BUILD_GLFW AND NOT ANDROID)
     set(_IMGUI_DEPENDS DEPENDS glfw)
   endif()
 
@@ -109,6 +126,7 @@ if(BUILD_IMGUI)
       ${CMAKE_CURRENT_SOURCE_DIR}/imgui_CMakeLists.txt
       <SOURCE_DIR>/CMakeLists.txt
     CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
       "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
       "-DCMAKE_PREFIX_PATH=${CMAKE_INSTALL_PREFIX}"
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
@@ -148,6 +166,7 @@ if(BUILD_TOML11)
     GIT_TAG        v${TOML11_VERSION}
     GIT_SHALLOW    TRUE
     CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
       "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
       -Dtoml11_BUILD_TEST=OFF
@@ -172,6 +191,7 @@ if(BUILD_SPIRV_REFLECT)
       ${CMAKE_CURRENT_SOURCE_DIR}/spirv_reflect_CMakeLists.txt
       <SOURCE_DIR>/CMakeLists.txt
     CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
       "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
     LOG_BUILD     ${EP_LOG_LEVEL}
@@ -191,6 +211,7 @@ if(BUILD_ARGS)
     GIT_TAG        ${ARGS_VERSION}
     GIT_SHALLOW    TRUE
     CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
       "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
       -DARGS_BUILD_EXAMPLE=OFF
@@ -219,5 +240,111 @@ if(BUILD_STB)
       COMMAND ${CMAKE_COMMAND} -E copy
         <SOURCE_DIR>/stb_image_write.h "${CMAKE_INSTALL_PREFIX}/include/stb/stb_image_write.h"
     LOG_DOWNLOAD  ${EP_LOG_LEVEL}
+  )
+endif()
+
+# --- glm (header-only) ---
+# A system package on the desktop (libglm-dev); deployed where there is none
+# (Android).
+option(BUILD_GLM "Deploy glm headers" OFF)
+sps_get_version(GLM_VERSION "0.9.9.8")
+
+if(BUILD_GLM)
+  message(STATUS "glm v${GLM_VERSION} will be deployed")
+  ExternalProject_Add(glm
+    GIT_REPOSITORY https://github.com/g-truc/glm.git
+    GIT_TAG        ${GLM_VERSION}
+    GIT_SHALLOW    TRUE
+    CONFIGURE_COMMAND ""
+    BUILD_COMMAND     ""
+    INSTALL_COMMAND   ${CMAKE_COMMAND} -E copy_directory
+      <SOURCE_DIR>/glm "${CMAKE_INSTALL_PREFIX}/include/glm"
+    LOG_DOWNLOAD  ${EP_LOG_LEVEL}
+  )
+endif()
+
+# --- Vulkan C++ headers, SPIRV-Tools, glslang ---
+# System packages (or the Vulkan SDK) on the desktop. Android has none of
+# them: the NDK ships the Vulkan C headers and libvulkan.so only, and shaders
+# are compiled on the device by glslang.
+
+# Vulkan-Headers: vulkan.hpp, at the version of the C headers of the NDK
+option(BUILD_VULKAN_HEADERS "Build and deploy Vulkan-Headers (vulkan.hpp)" OFF)
+sps_get_version(VULKAN_HEADERS_VERSION "1.4.335")
+
+if(BUILD_VULKAN_HEADERS)
+  message(STATUS "Vulkan-Headers v${VULKAN_HEADERS_VERSION} will be built")
+  ExternalProject_Add(vulkan-headers
+    GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+    GIT_TAG        v${VULKAN_HEADERS_VERSION}
+    GIT_SHALLOW    TRUE
+    CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
+      "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DVULKAN_HEADERS_ENABLE_MODULE=OFF
+    LOG_BUILD     ${EP_LOG_LEVEL}
+    LOG_CONFIGURE ${EP_LOG_LEVEL}
+    LOG_INSTALL   ${EP_LOG_LEVEL}
+  )
+endif()
+
+# glslang with the SPIR-V optimizer (ENABLE_OPT) needs SPIRV-Tools, which
+# needs the sources of SPIRV-Headers.
+option(BUILD_GLSLANG "Build and deploy glslang with SPIRV-Tools" OFF)
+sps_get_version(SPIRV_TOOLS_VERSION "vulkan-sdk-1.4.309.0")
+sps_get_version(GLSLANG_VERSION "15.1.0")
+
+if(BUILD_GLSLANG)
+  message(STATUS "SPIRV-Tools ${SPIRV_TOOLS_VERSION} and glslang v${GLSLANG_VERSION} will be built")
+  ExternalProject_Add(spirv-headers
+    GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Headers.git
+    GIT_TAG        ${SPIRV_TOOLS_VERSION}
+    GIT_SHALLOW    TRUE
+    CONFIGURE_COMMAND ""
+    BUILD_COMMAND     ""
+    INSTALL_COMMAND   ""
+    LOG_DOWNLOAD  ${EP_LOG_LEVEL}
+  )
+  ExternalProject_Get_Property(spirv-headers SOURCE_DIR)
+  set(_SPIRV_HEADERS_SOURCE_DIR "${SOURCE_DIR}")
+
+  ExternalProject_Add(spirv-tools
+    GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Tools.git
+    GIT_TAG        ${SPIRV_TOOLS_VERSION}
+    GIT_SHALLOW    TRUE
+    CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
+      "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
+      "-DSPIRV-Headers_SOURCE_DIR=${_SPIRV_HEADERS_SOURCE_DIR}"
+      -DSPIRV_SKIP_TESTS=ON
+      -DSPIRV_SKIP_EXECUTABLES=ON
+      -DSPIRV_WERROR=OFF
+    DEPENDS spirv-headers
+    LOG_BUILD     ${EP_LOG_LEVEL}
+    LOG_CONFIGURE ${EP_LOG_LEVEL}
+    LOG_INSTALL   ${EP_LOG_LEVEL}
+  )
+
+  ExternalProject_Add(glslang
+    GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git
+    GIT_TAG        ${GLSLANG_VERSION}
+    GIT_SHALLOW    TRUE
+    CMAKE_ARGS
+      ${EP_TOOLCHAIN_ARGS}
+      "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
+      "-DCMAKE_PREFIX_PATH=${CMAKE_INSTALL_PREFIX}"
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
+      -DENABLE_OPT=ON
+      -DALLOW_EXTERNAL_SPIRV_TOOLS=ON
+      -DENABLE_GLSLANG_BINARIES=OFF
+      -DGLSLANG_TESTS=OFF
+    DEPENDS spirv-tools
+    LOG_BUILD     ${EP_LOG_LEVEL}
+    LOG_CONFIGURE ${EP_LOG_LEVEL}
+    LOG_INSTALL   ${EP_LOG_LEVEL}
   )
 endif()

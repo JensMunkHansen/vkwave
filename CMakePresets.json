@@ -86,6 +86,26 @@
                 "SPS_DISABLE_AVX512": "ON",
                 "BUILD_TESTING": "ON"
             }
+        },
+        {
+            "name": "android-arm64",
+            "displayName": "Android arm64-v8a (NDK, static libraries, API 33)",
+            "inherits": "default",
+            "binaryDir": "build/android-arm64",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            },
+            "cacheVariables": {
+                "CMAKE_TOOLCHAIN_FILE": "$env{ANDROID_NDK}/build/cmake/android.toolchain.cmake",
+                "ANDROID_ABI": "arm64-v8a",
+                "ANDROID_PLATFORM": "android-33",
+                "ANDROID_STL": "c++_shared",
+                "BUILD_SHARED_LIBS": "OFF",
+                "BUILD_TESTING": "OFF",
+                "CMAKE_FIND_ROOT_PATH": "$env{HOME}/vkwavepkg/android/arm64-v8a/install"
+            }
         }
     ],
     "buildPresets": [
@@ -133,6 +153,16 @@
             "name": "Debug-coverage",
             "configurePreset": "linux-clang-coverage",
             "configuration": "Debug"
+        },
+        {
+            "name": "Debug-android",
+            "configurePreset": "android-arm64",
+            "configuration": "Debug"
+        },
+        {
+            "name": "Release-android",
+            "configurePreset": "android-arm64",
+            "configuration": "Release"
         }
     ]
 }

@@ -68,6 +68,24 @@ void Window::poll()
   glfwPollEvents();
 }
 
+bool Window::renderable() const
+{
+  return true;
+}
+
+void Window::wait_events()
+{
+  glfwWaitEvents();
+}
+
+float Window::content_scale() const
+{
+  int win_w, win_h, fb_w, fb_h;
+  glfwGetWindowSize(m_window, &win_w, &win_h);
+  glfwGetFramebufferSize(m_window, &fb_w, &fb_h);
+  return (win_w > 0) ? static_cast<float>(fb_w) / static_cast<float>(win_w) : 1.0f;
+}
+
 void Window::set_resize_pending(std::uint32_t width, std::uint32_t height)
 {
   m_pending_width = width;

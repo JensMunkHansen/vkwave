@@ -57,7 +57,7 @@ ScenePipeline::ScenePipeline(Engine& engine, SceneData& data,
   // a structural rebuild (its framebuffers reference unchanged swapchain views).
   imgui = std::make_unique<vkwave::ImGuiOverlay>(
     engine.instance.instance(), *engine.device,
-    engine.window.get(), engine.swapchain->image_format(),
+    engine.window, engine.swapchain->image_format(),
     engine.swapchain->image_count(), kDebug);
 
   // Build the scene graph (scene render pass, pool resources, groups, DAG,
@@ -519,6 +519,7 @@ void ScenePipeline::resize(const vkwave::Swapchain& swapchain, SceneData& data)
 {
   if (imgui)
   {
+    imgui->set_window(m_engine->window);
     imgui->destroy_frame_resources();
     imgui->create_frame_resources(swapchain, swapchain.image_count());
   }

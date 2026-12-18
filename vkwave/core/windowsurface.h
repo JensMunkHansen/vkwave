@@ -2,7 +2,7 @@
 
 #include <vulkan/vulkan.hpp>
 
-#include <GLFW/glfw3.h>
+#include <vkwave/core/window.h>
 
 namespace vkwave
 {
@@ -17,7 +17,7 @@ public:
   /// @brief Default constructor.
   /// @param instance The Vulkan instance which will be associated with this surface.
   /// @param window The window which will be associated with this surface.
-  WindowSurface(vk::Instance instance, GLFWwindow* window);
+  WindowSurface(vk::Instance instance, Window::NativeHandle window);
 
   WindowSurface(const WindowSurface&) = delete;
   WindowSurface(WindowSurface&&) noexcept;

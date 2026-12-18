@@ -4,10 +4,12 @@
 #include <vkwave/core/swapchain.h>
 #include <vkwave/pipeline/framebuffer.h>
 
-#include <GLFW/glfw3.h>
-
 #include <imgui.h>
+#ifdef __ANDROID__
+#include <imgui_impl_android.h>
+#else
 #include <imgui_impl_glfw.h>
+#endif
 #include <imgui_impl_vulkan.h>
 
 #include <spdlog/spdlog.h>
@@ -67,7 +69,7 @@ static vk::RenderPass create_overlay_renderpass(
 ImGuiOverlay::ImGuiOverlay(
   vk::Instance instance,
   const Device& device,
-  GLFWwindow* window,
+  const Window& window,
   vk::Format swapchain_format,
   uint32_t image_count,
   bool debug)
@@ -81,21 +83,28 @@ ImGuiOverlay::ImGuiOverlay(
   ImGui::StyleColorsDark();
 
   // Query framebuffer vs window scale for HiDPI
-  int win_w, win_h, fb_w, fb_h;
-  glfwGetWindowSize(window, &win_w, &win_h);
-  glfwGetFramebufferSize(window, &fb_w, &fb_h);
-  const float dpi_scale = (win_w > 0) ? static_cast<float>(fb_w) / static_cast<float>(win_w) : 1.0f;
+  const float dpi_scale = window.content_scale();
 
   // Scale all style sizes (padding, rounding, title bar, etc.) to match display
   ImGui::GetStyle().ScaleAllSizes(dpi_scale);
 
   // Load default font at a DPI-aware size
   ImFontConfig font_cfg;
+#ifdef __ANDROID__
+  // Density-independent size: the scale is density / 160 (2.75 on a 440 dpi tablet).
+  font_cfg.SizePixels = 18.0f * dpi_scale;
+#else
   font_cfg.SizePixels = 32.0f * dpi_scale;
+#endif
   ImGui::GetIO().Fonts->AddFontDefault(&font_cfg);
 
+#ifdef __ANDROID__
+  // NativeActivity platform backend; input events are forwarded by the app.
+  ImGui_ImplAndroid_Init(window.get());
+#else
   // GLFW platform backend (installs callbacks, handles input)
-  ImGui_ImplGlfw_InitForVulkan(window, true);
+  ImGui_ImplGlfw_InitForVulkan(window.get(), true);
+#endif
 
   // Vulkan renderer backend — let it create its own descriptor pool
   ImGui_ImplVulkan_InitInfo init{};
@@ -125,7 +134,11 @@ ImGuiOverlay::~ImGuiOverlay()
   destroy_frame_resources();
 
   ImGui_ImplVulkan_Shutdown();
+#ifdef __ANDROID__
+  ImGui_ImplAndroid_Shutdown();
+#else
   ImGui_ImplGlfw_Shutdown();
+#endif
   ImGui::DestroyContext();
 
   if (m_renderpass)
@@ -158,6 +171,14 @@ void ImGuiOverlay::destroy_frame_resources()
   m_framebuffers.clear();
 }
 
+void ImGuiOverlay::set_window([[maybe_unused]] const Window& window)
+{
+#ifdef __ANDROID__
+  ImGui_ImplAndroid_Shutdown();
+  ImGui_ImplAndroid_Init(window.get());
+#endif
+}
+
 // ---------------------------------------------------------------------------
 // Per-frame
 // ---------------------------------------------------------------------------
@@ -165,7 +186,11 @@ void ImGuiOverlay::destroy_frame_resources()
 void ImGuiOverlay::new_frame()
 {
   ImGui_ImplVulkan_NewFrame();
+#ifdef __ANDROID__
+  ImGui_ImplAndroid_NewFrame();
+#else
   ImGui_ImplGlfw_NewFrame();
+#endif
   ImGui::NewFrame();
 }
 

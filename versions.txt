@@ -10,3 +10,9 @@ CGLTF_VERSION=1.14
 TOML11_VERSION=4.4.0
 ARGS_VERSION=6.4.7
 SPIRV_REFLECT_VERSION=vulkan-sdk-1.4.304.1
+# Desktop: system package (libglm-dev). Android: deployed by NativeDeps.
+GLM_VERSION=0.9.9.8
+# Desktop: system packages / Vulkan SDK. Android: built by NativeDeps.
+VULKAN_HEADERS_VERSION=1.4.335
+SPIRV_TOOLS_VERSION=vulkan-sdk-1.4.309.0
+GLSLANG_VERSION=15.1.0
