@@ -311,10 +311,14 @@ void ExecutionGroup::create_frame_resources_internal(
   {
     const auto num_sets = static_cast<uint32_t>(m_descriptor_layouts.size());
 
-    // Fill in default set counts (ring-buffered = count) for any set not overridden.
-    // 0 means "not explicitly set" — replace with the ring-buffer count.
-    m_set_counts.resize(num_sets, count);
-    for (auto& c : m_set_counts)
+    // Resolve set counts: ring-buffered (= count) for any set not overridden.
+    // 0 in m_set_counts means "not explicitly set". Resolve into a local copy —
+    // m_set_counts must keep its zeros, or the count of this build would stick
+    // when the ring depth changes (a swapchain recreated with another number
+    // of images), leaving the later slots without a descriptor set.
+    std::vector<uint32_t> set_counts(m_set_counts);
+    set_counts.resize(num_sets, 0);
+    for (auto& c : set_counts)
       if (c == 0) c = count;
 
     // Compute pool sizes: each binding type × that set's allocation count
@@ -322,7 +326,7 @@ void ExecutionGroup::create_frame_resources_internal(
     std::vector<vk::DescriptorPoolSize> pool_sizes;
     for (auto& set_info : m_reflected_sets)
     {
-      uint32_t set_count = (set_info.set < num_sets) ? m_set_counts[set_info.set] : count;
+      uint32_t set_count = (set_info.set < num_sets) ? set_counts[set_info.set] : count;
       total_sets += set_count;
       for (auto& b : set_info.bindings)
         pool_sizes.push_back({ b.type, set_count });
@@ -341,7 +345,7 @@ void ExecutionGroup::create_frame_resources_internal(
       m_descriptor_sets.resize(num_sets);
       for (uint32_t s = 0; s < num_sets; ++s)
       {
-        uint32_t n = m_set_counts[s];
+        uint32_t n = set_counts[s];
         std::vector<vk::DescriptorSetLayout> alloc_layouts(n, m_descriptor_layouts[s]);
 
         vk::DescriptorSetAllocateInfo alloc_info{};
@@ -359,7 +363,7 @@ void ExecutionGroup::create_frame_resources_internal(
       {
         uint32_t s = key.first;
         if (s >= num_sets) continue;
-        assert(m_set_counts[s] == count &&
+        assert(set_counts[s] == count &&
           "set with auto-created buffers must have allocation count == ring-buffer count");
 
         // Find the descriptor type
